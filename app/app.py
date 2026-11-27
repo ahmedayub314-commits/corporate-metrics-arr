@@ -35,13 +35,30 @@ def _connection():
     )
 
 
+# Columns that are genuinely text and must not be coerced.
+TEXT_COLS = {"cal_month", "status", "segment", "region", "tier", "billing_period",
+             "plan_name", "customer_name", "industry", "movement_type", "cal_quarter"}
+
+
 @st.cache_data(ttl=300)
 def q(query: str) -> pd.DataFrame:
     with _connection().cursor() as cur:
         cur.execute(f"USE CATALOG {CATALOG}")
         cur.execute(f"USE SCHEMA {SCHEMA}")
         cur.execute(query)
-        return pd.DataFrame(cur.fetchall(), columns=[d[0] for d in cur.description])
+        df = pd.DataFrame(cur.fetchall(), columns=[d[0] for d in cur.description])
+
+    # Databricks returns DECIMAL as Python Decimal, which pandas holds as object
+    # dtype. Charting an object column plots it as a category ordered as text,
+    # so an ARR series climbing past a million renders as a descending line.
+    # Coerce anything that is not deliberately text.
+    for col in df.columns:
+        if col in TEXT_COLS:
+            continue
+        converted = pd.to_numeric(df[col], errors="coerce")
+        if converted.notna().all():
+            df[col] = converted.astype(float)
+    return df
 
 
 def money(v) -> str:
@@ -94,7 +111,7 @@ tabs = st.tabs(["ARR trend", "Movement", "Retention", "Validation", "Model"])
 
 with tabs[0]:
     st.line_chart(ending.set_index("cal_month")["ending_arr"], height=320)
-    st.dataframe(ending, width="stretch", hide_index=True)
+    st.dataframe(ending, use_container_width=True, hide_index=True)
 
 with tabs[1]:
     st.caption("Net New ARR = new + expansion + contraction + churn. The last two are negative.")
@@ -104,7 +121,7 @@ with tabs[1]:
         ],
         height=320,
     )
-    st.dataframe(moves, width="stretch", hide_index=True)
+    st.dataframe(moves, use_container_width=True, hide_index=True)
 
 with tabs[2]:
     st.caption(
@@ -114,7 +131,7 @@ with tabs[2]:
         "from being counted as churn against a base they were never in."
     )
     st.line_chart(ret.set_index("cal_month")[["nrr_pct", "grr_pct"]], height=320)
-    st.dataframe(ret, width="stretch", hide_index=True)
+    st.dataframe(ret, use_container_width=True, hide_index=True)
 
 with tabs[3]:
     st.subheader("Two derivations of the same number")
@@ -125,7 +142,7 @@ with tabs[3]:
         "They share the fact table and nothing else. Agreement is evidence the grain "
         "and the sign convention are right; a variance localises the month to inspect."
     )
-    st.dataframe(recon, width="stretch", hide_index=True)
+    st.dataframe(recon, use_container_width=True, hide_index=True)
 
 with tabs[4]:
     st.subheader("Dimensional model")
@@ -139,4 +156,4 @@ with tabs[4]:
         language="text",
     )
     st.dataframe(q("SELECT * FROM v_arr_by_segment ORDER BY current_arr DESC"),
-                 width="stretch", hide_index=True)
+                 use_container_width=True, hide_index=True)
