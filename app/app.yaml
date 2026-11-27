@@ -1,5 +1,10 @@
 command: ["streamlit", "run", "app.py", "--server.port", "8000", "--server.address", "0.0.0.0"]
 env:
+  # Databricks Apps injects a declared resource's value here. Without this
+  # binding the warehouse id is simply absent from the environment and every
+  # query fails at import time.
+  - name: DATABRICKS_WAREHOUSE_ID
+    valueFrom: sql-warehouse
   - name: CATALOG
     value: corporate_metrics
   - name: SCHEMA
